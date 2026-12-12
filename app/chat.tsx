@@ -5,6 +5,7 @@ import ReactMarkdown from "react-markdown";
 import { supabase } from "./supabase";
 
 type Role = "user" | "assistant";
+type Tier = "fast" | "smart";
 type Message = { id: string; role: Role; content: string };
 type ChatT = { id: string; title: string; messages: Message[]; updatedAt: number };
 
@@ -44,6 +45,8 @@ export default function Chat() {
   const [drawer, setDrawer] = useState(false);
   const [ready, setReady] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [tier, setTier] = useState<Tier>("fast");
+  const [plan, setPlan] = useState<string>("free");
 
   const abortRef = useRef<AbortController | null>(null);
   const threadRef = useRef<HTMLDivElement>(null);
@@ -65,6 +68,13 @@ export default function Chat() {
       // ignore corrupt storage
     }
     setReady(true);
+  }, []);
+
+  // Find out which plan this person is on.
+  useEffect(() => {
+    supabase.rpc("my_plan").then(({ data }) => {
+      if (typeof data === "string") setPlan(data);
+    });
   }, []);
 
   // Save on every change.
@@ -90,6 +100,15 @@ export default function Chat() {
     const el = threadRef.current;
     if (!el) return;
     stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+  }
+
+  function pickTier(t: Tier) {
+    if (t === "smart" && plan !== "pro") {
+      setError("The Smart model is part of the Pro plan.");
+      return;
+    }
+    setError(null);
+    setTier(t);
   }
 
   function patch(chatId: string, msgId: string, content: string) {
@@ -165,6 +184,7 @@ export default function Chat() {
           authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
+          tier,
           messages: history.map(({ role, content }) => ({ role, content })),
         }),
         signal: ctrl.signal,
@@ -293,6 +313,22 @@ export default function Chat() {
             {error}
           </p>
         )}
+        <div className="tiers" role="group" aria-label="Model" style={{ marginBottom: 8, marginLeft: 0 }}>
+          <button
+            className={"tier" + (tier === "fast" ? " on" : "")}
+            aria-pressed={tier === "fast"}
+            onClick={() => pickTier("fast")}
+          >
+            Fast
+          </button>
+          <button
+            className={"tier" + (tier === "smart" ? " on" : "")}
+            aria-pressed={tier === "smart"}
+            onClick={() => pickTier("smart")}
+          >
+            {plan === "pro" ? "Smart" : "Smart · Pro"}
+          </button>
+        </div>
         <div className="composer-box">
           <textarea
             ref={taRef}
