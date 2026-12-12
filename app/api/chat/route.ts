@@ -12,6 +12,9 @@ const SYSTEM =
 // Errors from Google that are usually temporary.
 const RETRYABLE = new Set([429, 500, 502, 503, 504]);
 
+// Photos arrive as a data URL. The app shrinks them first, so this is a safety limit.
+const MAX_IMAGE_CHARS = 3_000_000;
+
 export async function POST(req: Request) {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
@@ -41,10 +44,12 @@ export async function POST(req: Request) {
   // 2. Check the request itself.
   let raw: unknown;
   let tier: "fast" | "smart" = "fast";
+  let image: string | null = null;
   try {
     const body = await req.json();
     raw = body.messages;
     tier = body.tier === "smart" ? "smart" : "fast";
+    image = typeof body.image === "string" ? body.image : null;
   } catch {
     return new Response("Bad request.", { status: 400 });
   }
@@ -65,6 +70,23 @@ export async function POST(req: Request) {
   while (messages.length && messages[0].role !== "user") messages.shift();
   if (messages.length === 0) {
     return new Response("No messages sent.", { status: 400 });
+  }
+
+  // Check the photo, if there is one.
+  let photo: { mime: string; data: string } | null = null;
+  if (image) {
+    const head = image.match(/^data:(image\/(?:jpeg|png|webp));base64,/);
+    if (!head) {
+      return new Response("That image format isn't supported.", { status: 400 });
+    }
+    const data = image.slice(head[0].length);
+    if (data.length > MAX_IMAGE_CHARS) {
+      return new Response("That photo is too large. Try a smaller one.", { status: 413 });
+    }
+    if (!/^[A-Za-z0-9+/=]+$/.test(data)) {
+      return new Response("That image could not be read.", { status: 400 });
+    }
+    photo = { mime: head[1], data };
   }
 
   // 3. Is this person allowed the model they asked for?
@@ -96,12 +118,19 @@ export async function POST(req: Request) {
   const smartModel = process.env.GEMINI_MODEL_SMART || "gemini-3.8-flash";
   const primary = tier === "smart" ? smartModel : fastModel;
 
+  const lastIndex = messages.length - 1;
+  const contents = messages.map((m, i) => {
+    const parts: Record<string, unknown>[] = [{ text: m.content }];
+    // The photo belongs to the newest message, and goes before the words.
+    if (photo && i === lastIndex && m.role === "user") {
+      parts.unshift({ inlineData: { mimeType: photo.mime, data: photo.data } });
+    }
+    return { role: m.role === "assistant" ? "model" : "user", parts };
+  });
+
   const payload = JSON.stringify({
     systemInstruction: { parts: [{ text: SYSTEM }] },
-    contents: messages.map((m) => ({
-      role: m.role === "assistant" ? "model" : "user",
-      parts: [{ text: m.content }],
-    })),
+    contents,
     generationConfig: { maxOutputTokens: 2048 },
   });
 
