@@ -117,6 +117,24 @@ export default function Gate({ children }: { children: ReactNode }) {
         >
           {mode === "signin" ? "New here? Create an account" : "Have an account? Sign in"}
         </button>
+<p
+          style={{
+            margin: 0,
+            textAlign: "center",
+            fontSize: "0.85rem",
+            color: "var(--muted)",
+          }}
+        >
+          By continuing you agree to our{" "}
+          <a href="/terms" style={{ color: "var(--link)" }}>
+            Terms
+          </a>{" "}
+          and{" "}
+          <a href="/privacy" style={{ color: "var(--link)" }}>
+            Privacy Policy
+          </a>
+          .
+        </p>
       </form>
     </div>
   );
