@@ -20,7 +20,7 @@ export const metadata: Metadata = {
   description: "A chat assistant powered by Gemini.",
   manifest: "/manifest.webmanifest",
   appleWebApp: { capable: true, title: "Inkwell", statusBarStyle: "default" },
-  icons: { icon: "/icon-192.png", apple: "/apple-touch-icon.png" },
+  icons: { icon: "/pwa-icon?size=192", apple: "/pwa-icon?size=180" },
 };
 
 export const viewport: Viewport = {
