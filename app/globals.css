@@ -435,3 +435,26 @@ button {
   padding: 8px 12px;
   margin: 0;
 }
+/* Model picker */
+.tiers {
+  display: inline-flex;
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  border-radius: 999px;
+  padding: 3px;
+  margin-left: 8px;
+}
+
+.tier {
+  border: 0;
+  background: transparent;
+  border-radius: 999px;
+  padding: 8px 14px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.tier.on {
+  background: var(--surface);
+  color: var(--ink);
+}
