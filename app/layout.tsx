@@ -1,26 +1,44 @@
+import type { Metadata, Viewport } from "next";
+import { Bricolage_Grotesque, Newsreader } from "next/font/google";
 import "./globals.css";
-import Link from "next/link";
+
+const ui = Bricolage_Grotesque({
+  subsets: ["latin"],
+  variable: "--font-ui",
+  display: "swap",
+});
+
+const read = Newsreader({
+  subsets: ["latin"],
+  style: ["normal", "italic"],
+  variable: "--font-read",
+  display: "swap",
+});
+
+export const metadata: Metadata = {
+  title: "Inkwell",
+  description: "A chat assistant powered by Gemini.",
+  manifest: "/manifest.webmanifest",
+  appleWebApp: { capable: true, title: "Inkwell", statusBarStyle: "default" },
+  icons: { icon: "/icon-192.png", apple: "/apple-touch-icon.png" },
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#EDF1F4" },
+    { media: "(prefers-color-scheme: dark)", color: "#0F171D" },
+  ],
+};
 
 export default function RootLayout({
   children,
-}: {
-  children: React.ReactNode;
-}) {
+}: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en">
-      <body className="bg-slate-950 text-white">
-        <nav className="flex items-center justify-between px-6 py-4 border-b border-slate-800 max-w-4xl mx-auto">
-          <Link href="/" className="font-bold text-lg text-blue-400">
-            MyBrand
-          </Link>
-          <div className="flex gap-6 text-sm text-slate-300">
-            <Link href="/" className="hover:text-white">Home</Link>
-            <Link href="/about" className="hover:text-white">About</Link>
-            <Link href="/contact" className="hover:text-white">Contact</Link>
-          </div>
-        </nav>
-        {children}
-      </body>
+    <html lang="en" className={`${ui.variable} ${read.variable}`}>
+      <body>{children}</body>
     </html>
   );
 }
