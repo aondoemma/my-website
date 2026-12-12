@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import { supabase } from "./supabase";
+import Mic from "./mic";
 
 type Role = "user" | "assistant";
 type Tier = "fast" | "smart";
@@ -347,6 +348,10 @@ export default function Chat() {
                 send(input);
               }
             }}
+          />
+<Mic
+            onText={(t) => setInput((cur) => (cur ? cur + " " : "") + t)}
+            onError={(m) => setError(m)}
           />
           {busy ? (
             <button className="send" onClick={stop} aria-label="Stop">
