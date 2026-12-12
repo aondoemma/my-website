@@ -9,6 +9,9 @@ const SYSTEM =
   "so lead with the answer, keep replies tight, and use short paragraphs. " +
   "Use markdown lists or code blocks only when they genuinely help.";
 
+// Errors from Google that are usually temporary.
+const RETRYABLE = new Set([429, 500, 502, 503, 504]);
+
 export async function POST(req: Request) {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
@@ -87,35 +90,52 @@ export async function POST(req: Request) {
     return new Response("Please sign in.", { status: 401 });
   }
 
-  // 5. Pick the model and ask Gemini. It calls the assistant role "model".
-  const model =
-    tier === "smart"
-      ? process.env.GEMINI_MODEL_SMART || "gemini-3.8-flash"
-      : process.env.GEMINI_MODEL_FAST ||
-        process.env.GEMINI_MODEL ||
-        "gemini-3.5-flash-lite";
+  // 5. Ask Gemini. It calls the assistant role "model".
+  const fastModel =
+    process.env.GEMINI_MODEL_FAST || process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
+  const smartModel = process.env.GEMINI_MODEL_SMART || "gemini-3.8-flash";
+  const primary = tier === "smart" ? smartModel : fastModel;
 
-  const contents = messages.map((m) => ({
-    role: m.role === "assistant" ? "model" : "user",
-    parts: [{ text: m.content }],
-  }));
-
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`;
-
-  const upstream = await fetch(url, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "x-goog-api-key": apiKey,
-    },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: SYSTEM }] },
-      contents,
-      generationConfig: { maxOutputTokens: 2048 },
-    }),
+  const payload = JSON.stringify({
+    systemInstruction: { parts: [{ text: SYSTEM }] },
+    contents: messages.map((m) => ({
+      role: m.role === "assistant" ? "model" : "user",
+      parts: [{ text: m.content }],
+    })),
+    generationConfig: { maxOutputTokens: 2048 },
   });
 
+  const ask = (model: string) =>
+    fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
+        body: payload,
+      }
+    );
+
+  let fellBack = false;
+  let upstream = await ask(primary);
+
+  // Busy? Wait a moment and try the same model once more.
+  if (!upstream.ok && RETRYABLE.has(upstream.status)) {
+    await new Promise((r) => setTimeout(r, 800));
+    upstream = await ask(primary);
+  }
+
+  // Still busy? Fall back to the Fast model.
+  if (!upstream.ok && RETRYABLE.has(upstream.status) && primary !== fastModel) {
+    upstream = await ask(fastModel);
+    fellBack = upstream.ok;
+  }
+
   if (!upstream.ok || !upstream.body) {
+    if (RETRYABLE.has(upstream.status)) {
+      return new Response("Google's AI is busy right now. Please try again in a minute.", {
+        status: 503,
+      });
+    }
     const detail = await upstream.text().catch(() => "");
     return new Response(`Gemini API error (${upstream.status}). ${detail}`.slice(0, 400), {
       status: 502,
@@ -128,6 +148,11 @@ export async function POST(req: Request) {
 
   const stream = new ReadableStream({
     async start(controller) {
+      if (fellBack) {
+        controller.enqueue(
+          encoder.encode("*Smart is busy right now, so Fast answered this one.*\n\n")
+        );
+      }
       const reader = body.getReader();
       let buffer = "";
       try {
