@@ -1,3 +1,5 @@
+import { createClient } from "@supabase/supabase-js";
+
 export const runtime = "nodejs";
 
 type Msg = { role: "user" | "assistant"; content: string };
@@ -13,6 +15,27 @@ export async function POST(req: Request) {
     return new Response("The server is missing GEMINI_API_KEY.", { status: 500 });
   }
 
+  // 1. Who is asking? The app sends the signed-in user's token.
+  const token = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
+  if (!token) {
+    return new Response("Please sign in.", { status: 401 });
+  }
+
+  const sb = createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
+    {
+      global: { headers: { Authorization: `Bearer ${token}` } },
+      auth: { persistSession: false },
+    }
+  );
+
+  const { data: userData, error: userErr } = await sb.auth.getUser(token);
+  if (userErr || !userData.user) {
+    return new Response("Your login has expired. Please sign in again.", { status: 401 });
+  }
+
+  // 2. Check the request itself.
   let raw: unknown;
   try {
     raw = (await req.json()).messages;
@@ -38,13 +61,28 @@ export async function POST(req: Request) {
     return new Response("No messages sent.", { status: 400 });
   }
 
-  // Gemini calls the assistant role "model".
+  // 3. Count this message against today's limit.
+  const { data: used, error: usageErr } = await sb.rpc("bump_usage");
+  if (usageErr) {
+    return new Response("Could not check your usage. Please try again.", { status: 500 });
+  }
+  if (used === -1) {
+    return new Response(
+      "You've used all 20 of today's messages. Come back tomorrow.",
+      { status: 429 }
+    );
+  }
+  if (typeof used !== "number" || used < 0) {
+    return new Response("Please sign in.", { status: 401 });
+  }
+
+  // 4. Ask Gemini. It calls the assistant role "model".
   const contents = messages.map((m) => ({
     role: m.role === "assistant" ? "model" : "user",
     parts: [{ text: m.content }],
   }));
 
-  const model = process.env.GEMINI_MODEL || "gemini-3.8-flash";
+  const model = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`;
 
   const upstream = await fetch(url, {
