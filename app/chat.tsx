@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
+import { supabase } from "./supabase";
 
 type Role = "user" | "assistant";
 type Message = { id: string; role: Role; content: string };
@@ -154,9 +155,15 @@ export default function Chat() {
     setBusy(true);
 
     try {
+      const { data: sess } = await supabase.auth.getSession();
+      const token = sess.session?.access_token ?? "";
+
       const res = await fetch("/api/chat", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${token}`,
+        },
         body: JSON.stringify({
           messages: history.map(({ role, content }) => ({ role, content })),
         }),
@@ -345,6 +352,9 @@ export default function Chat() {
             </div>
           ))}
         </nav>
+        <button className="newchat" onClick={() => supabase.auth.signOut()}>
+          Sign out
+        </button>
       </aside>
     </div>
   );
