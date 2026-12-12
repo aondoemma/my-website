@@ -4,10 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import { supabase } from "./supabase";
 import Mic from "./mic";
+import Photo from "./photo";
 
 type Role = "user" | "assistant";
 type Tier = "fast" | "smart";
-type Message = { id: string; role: Role; content: string };
+type Message = { id: string; role: Role; content: string; hadPhoto?: boolean };
 type ChatT = { id: string; title: string; messages: Message[]; updatedAt: number };
 
 const STORAGE_KEY = "inkwell-chats-v1";
@@ -48,6 +49,7 @@ export default function Chat() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [tier, setTier] = useState<Tier>("fast");
   const [plan, setPlan] = useState<string>("free");
+  const [photo, setPhoto] = useState<string | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const threadRef = useRef<HTMLDivElement>(null);
@@ -133,14 +135,21 @@ export default function Chat() {
   }
 
   async function send(text: string) {
-    const content = text.trim();
+    const content = text.trim() || (photo ? "What's in this photo?" : "");
     if (!content || busy) return;
 
+    const sentPhoto = photo;
     setError(null);
     setInput("");
+    setPhoto(null);
     stickRef.current = true;
 
-    const userMsg: Message = { id: uid(), role: "user", content };
+    const userMsg: Message = {
+      id: uid(),
+      role: "user",
+      content,
+      hadPhoto: Boolean(sentPhoto),
+    };
     const botMsg: Message = { id: uid(), role: "assistant", content: "" };
 
     let chatId = activeId;
@@ -186,6 +195,7 @@ export default function Chat() {
         },
         body: JSON.stringify({
           tier,
+          image: sentPhoto ?? undefined,
           messages: history.map(({ role, content }) => ({ role, content })),
         }),
         signal: ctrl.signal,
@@ -221,6 +231,7 @@ export default function Chat() {
     stop();
     setActiveId(null);
     setInput("");
+    setPhoto(null);
     setError(null);
     setDrawer(false);
   }
@@ -282,7 +293,14 @@ export default function Chat() {
           messages.map((m) =>
             m.role === "user" ? (
               <div key={m.id} className="msg user">
-                <div className="bubble">{m.content}</div>
+                <div className="bubble">
+                  {m.hadPhoto && (
+                    <div style={{ opacity: 0.85, fontSize: "0.85rem", marginBottom: 4 }}>
+                      Photo attached
+                    </div>
+                  )}
+                  {m.content}
+                </div>
               </div>
             ) : (
               <div key={m.id} className="msg">
@@ -314,28 +332,55 @@ export default function Chat() {
             {error}
           </p>
         )}
-        <div className="tiers" role="group" aria-label="Model" style={{ marginBottom: 8, marginLeft: 0 }}>
-          <button
-            className={"tier" + (tier === "fast" ? " on" : "")}
-            aria-pressed={tier === "fast"}
-            onClick={() => pickTier("fast")}
-          >
-            Fast
-          </button>
-          <button
-            className={"tier" + (tier === "smart" ? " on" : "")}
-            aria-pressed={tier === "smart"}
-            onClick={() => pickTier("smart")}
-          >
-            {plan === "pro" ? "Smart" : "Smart · Pro"}
-          </button>
+        {photo && (
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={photo}
+              alt="Attached photo"
+              style={{ width: 56, height: 56, objectFit: "cover", borderRadius: 12 }}
+            />
+            <button
+              className="iconbtn small"
+              onClick={() => setPhoto(null)}
+              aria-label="Remove photo"
+            >
+              <Icon d="M6 6l12 12M18 6L6 18" size={18} />
+            </button>
+          </div>
+        )}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            marginBottom: 8,
+          }}
+        >
+          <div className="tiers" role="group" aria-label="Model" style={{ marginLeft: 0 }}>
+            <button
+              className={"tier" + (tier === "fast" ? " on" : "")}
+              aria-pressed={tier === "fast"}
+              onClick={() => pickTier("fast")}
+            >
+              Fast
+            </button>
+            <button
+              className={"tier" + (tier === "smart" ? " on" : "")}
+              aria-pressed={tier === "smart"}
+              onClick={() => pickTier("smart")}
+            >
+              {plan === "pro" ? "Smart" : "Smart · Pro"}
+            </button>
+          </div>
+          <Photo onPick={(d) => setPhoto(d)} onError={(m) => setError(m)} />
         </div>
         <div className="composer-box">
           <textarea
             ref={taRef}
             rows={1}
             value={input}
-            placeholder="Message Inkwell"
+            placeholder={photo ? "Ask about your photo" : "Message Inkwell"}
             aria-label="Message"
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
@@ -349,7 +394,7 @@ export default function Chat() {
               }
             }}
           />
-<Mic
+          <Mic
             onText={(t) => setInput((cur) => (cur ? cur + " " : "") + t)}
             onError={(m) => setError(m)}
           />
@@ -361,7 +406,7 @@ export default function Chat() {
             <button
               className="send"
               onClick={() => send(input)}
-              disabled={!input.trim()}
+              disabled={!input.trim() && !photo}
               aria-label="Send"
             >
               <Icon d={ICONS.send} />
